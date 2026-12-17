@@ -165,6 +165,9 @@ class UnifiedRealtimeQuote:
     
     quote_type: Optional[str] = None       # Provider instrument type (EQUITY/ETF), never inferred from name
 
+    # Report-only provenance. Preserve the existing source/fallback contract for analysis.
+    report_source: Optional[str] = field(default=None, repr=False, compare=False)
+
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典（过滤 None 值）"""
         result = {

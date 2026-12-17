@@ -232,7 +232,7 @@ daily_stock_analysis/
 
 ### 5. 完成！
 
-默认每个工作日 **18:00（北京时间）** 自动执行。
+美股日报计划在纽约每个工作日 **18:30** 执行。
 
 ---
 
@@ -928,23 +928,13 @@ python main.py --portfolio ibkr
 
 ### GitHub Actions 定时
 
-编辑 `.github/workflows/00-daily-analysis.yml`:
+自动任务按 XNYS 日历预检。香港计划时间为次日夏令时 06:30、冬令时 07:30。修改计划时同步核对 `scripts/check_us_schedule.py`。见[报告读取与校验](research-artifact.md#github-actions-美股日报读取协议)。
 
 ```yaml
 schedule:
-  # UTC 时间，北京时间 = UTC + 8
-  - cron: '0 10 * * 1-5'   # 周一到周五 18:00（北京时间）
+  - cron: '30 18 * * 1-5'
+    timezone: "America/New_York"
 ```
-
-常用时间对照：
-
-| 北京时间 | UTC cron 表达式 |
-|---------|----------------|
-| 09:30 | `'30 1 * * 1-5'` |
-| 12:00 | `'0 4 * * 1-5'` |
-| 15:00 | `'0 7 * * 1-5'` |
-| 18:00 | `'0 10 * * 1-5'` |
-| 21:00 | `'0 13 * * 1-5'` |
 
 #### GitHub Actions 非交易日手动运行（Issue #461 / #466）
 
@@ -959,7 +949,7 @@ schedule:
 |---------|-------------|
 | `TRADING_DAY_CHECK_ENABLED=true` + `force_run=false` | 跳过执行（默认行为） |
 | `TRADING_DAY_CHECK_ENABLED=true` + `force_run=true` | 本次强制执行 |
-| `TRADING_DAY_CHECK_ENABLED=false` + `force_run=false` | 始终执行（定时和手动都不检查交易日） |
+| `TRADING_DAY_CHECK_ENABLED=false` + `force_run=false` | 手动执行，自动任务仍有 XNYS 预检 |
 | `TRADING_DAY_CHECK_ENABLED=false` + `force_run=true` | 始终执行 |
 
 手动触发步骤：

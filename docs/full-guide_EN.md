@@ -205,7 +205,7 @@ To get started quickly, you need at minimum:
 
 ### 5. Done!
 
-Default schedule: Every weekday at **18:00 (Beijing Time)** automatic execution.
+The US report is scheduled for **18:30 New York time** on weekdays.
 
 ---
 
@@ -872,23 +872,13 @@ The `--stocks` override, per-run reload in scheduled mode, skipping stock analys
 
 ### GitHub Actions Schedule
 
-Edit `.github/workflows/00-daily-analysis.yml`:
+The workflow uses the XNYS calendar. Update the schedule and `scripts/check_us_schedule.py` together. See [report retrieval and validation](research-artifact.md#github-actions-美股日报读取协议).
 
 ```yaml
 schedule:
-  # UTC time, Beijing time = UTC + 8
-  - cron: '0 10 * * 1-5'   # Monday to Friday 18:00 (Beijing Time)
+  - cron: '30 18 * * 1-5'
+    timezone: "America/New_York"
 ```
-
-Common time reference:
-
-| Beijing Time | UTC cron expression |
-|---------|----------------|
-| 09:30 | `'30 1 * * 1-5'` |
-| 12:00 | `'0 4 * * 1-5'` |
-| 15:00 | `'0 7 * * 1-5'` |
-| 18:00 | `'0 10 * * 1-5'` |
-| 21:00 | `'0 13 * * 1-5'` |
 
 ### Local Scheduled Tasks
 
