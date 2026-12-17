@@ -674,6 +674,12 @@ def run_market_review(
                     markdown_report,
                     report_filename
                 )
+                from src.services.report_run_context import write_market_summary
+
+                try:
+                    write_market_summary(filepath, market_review_payload)
+                except (OSError, TypeError, ValueError) as exc:
+                    logger.error("Market summary export failed (%s)", type(exc).__name__)
                 logger.info(
                     "[MarketReview] component=market_review action=save_report "
                     "trigger_source=%s query_id=%s region=%s path=%s",

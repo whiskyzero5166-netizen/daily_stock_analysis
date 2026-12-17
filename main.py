@@ -627,6 +627,13 @@ def _compute_trading_day_filter(
     )
 
     open_markets = get_open_markets_today()
+    if os.getenv("GITHUB_EVENT_NAME") == "schedule":
+        from src.services.report_run_context import execution_plan
+
+        plan = execution_plan()
+        if plan.get("should_run") and plan.get("target_session_date"):
+            # XNYS already validated this specific session, even on Saturday.
+            open_markets = open_markets | {"us"}
     filtered_codes = []
     for code in stock_codes:
         mkt = get_market_for_stock(code)
@@ -1056,6 +1063,7 @@ def _save_reused_market_review_report(
     config: Config,
     trigger_source: str,
     region: str,
+    market_review_payload: Optional[Dict[str, Any]] = None,
 ) -> None:
     body = str(market_report or "").strip()
     if not body:
@@ -1071,6 +1079,9 @@ def _save_reused_market_review_report(
         date_str = datetime.now().strftime('%Y%m%d')
         report_filename = f"market_review_{date_str}.md"
         filepath = notifier.save_report_to_file(body, report_filename)
+        from src.services.report_run_context import write_market_summary
+
+        write_market_summary(filepath, market_review_payload)
         logger.info(
             "[MarketReview] component=market_review action=save_reused_report "
             "trigger_source=%s region=%s path=%s",
@@ -1406,13 +1417,6 @@ def run_full_analysis(
                     "Market review context is reusable, "
                     "skipping duplicate market review and reusing context content."
                 )
-                _save_reused_market_review_report(
-                    pipeline.notifier,
-                    market_report,
-                    config=config,
-                    trigger_source=review_trigger_source,
-                    region=market_review_region,
-                )
                 if (
                     market_context_generated_during_stock
                     and not merge_notification
@@ -1502,6 +1506,15 @@ def run_full_analysis(
                 market_report = _market_review_report_text(review_result)
             elif can_reuse_market_context:
                 market_report = market_context_full_report or market_context_summary
+                context = getattr(pipeline, "_last_primed_market_context", None)
+                _save_reused_market_review_report(
+                    pipeline.notifier,
+                    market_report,
+                    config=config,
+                    trigger_source=review_trigger_source,
+                    region=market_review_region,
+                    market_review_payload=getattr(context, "market_review_payload", None),
+                )
 
         expected_stock_report = (
             not getattr(args, "dry_run", False)

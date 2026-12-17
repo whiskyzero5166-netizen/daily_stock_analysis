@@ -449,38 +449,16 @@ git push
 
 ### Schedule Details
 
-Default configuration: **Monday to Friday, 18:00 Beijing Time** auto-execution
-
-Modify time: Edit cron expression in `.github/workflows/00-daily-analysis.yml`:
-
-```yaml
-schedule:
-  - cron: '0 10 * * 1-5'  # UTC time, +8 = Beijing time
-```
-
-Common cron examples:
-| Expression | Description |
-|--------|------|
-| `'0 10 * * 1-5'` | Mon-Fri 18:00 (Beijing) |
-| `'30 7 * * 1-5'` | Mon-Fri 15:30 (Beijing) |
-| `'0 10 * * *'` | Daily 18:00 (Beijing) |
-| `'0 2 * * 1-5'` | Mon-Fri 10:00 (Beijing) |
+The US workflow runs on weekdays at 18:30 New York time. See [schedule](full-guide_EN.md#scheduled-task-configuration) and [report validation](research-artifact.md#github-actions-美股日报读取协议).
 
 ### Modify Watchlist
 
-Method 1: Modify repo Secret `STOCK_LIST`
-
-Method 2: Modify code directly then push:
-```bash
-# Modify .env.example or set default value in code
-git commit -am "Update stock list"
-git push
-```
+Set the Actions variable `STOCK_LIST`. It takes precedence over the same-named secret.
 
 ### FAQ
 
 **Q: Why isn't the scheduled task running?**
-A: GitHub Actions scheduled tasks may have 5-15 minute delays, and only trigger when repo has activity. Long periods without commits may cause workflow to be disabled.
+A: Check Actions permissions, the schedule on the default branch, and recorded runs. GitHub can delay or drop scheduled events. If disabled, choose Actions → 每日股票分析 → Enable workflow.
 
 **Q: How to view historical reports?**
 A: Actions → Select run record → Artifacts → Download `analysis-reports-xxx`

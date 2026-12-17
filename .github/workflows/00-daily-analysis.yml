@@ -1,9 +1,10 @@
 name: 每日股票分析
 
 on:
-  # 定时触发 - 每天北京时间 18:00 (UTC 10:00)
+  # 美东工作日 18:30；香港次日 06:30（夏令时）/ 07:30（冬令时）
   schedule:
-    - cron: '0 10 * * 1-5'     # 周一到周五，UTC 10:00 = 北京时间 18:00
+    - cron: '30 18 * * 1-5'
+      timezone: "America/New_York"
   
   # 手动触发
   workflow_dispatch:
@@ -28,6 +29,10 @@ concurrency:
   group: stock-analysis
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
@@ -43,6 +48,8 @@ jobs:
       
       - name: 检出代码
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       
       - name: 设置 Python 环境
         uses: actions/setup-python@v6
@@ -60,7 +67,26 @@ jobs:
         run: |
           mkdir -p data logs reports
       
+      - name: 检查美国交易日和计划执行时间
+        id: us_schedule
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
+        run: python scripts/check_us_schedule.py
+
+      - name: 记录已领取的自动分析交易日
+        if: github.event_name == 'schedule' && steps.us_schedule.outputs.should_run == 'true'
+        id: claim
+        uses: actions/upload-artifact@v6
+        with:
+          name: us-session-${{ steps.us_schedule.outputs.session }}
+          path: ${{ runner.temp }}/us-session.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: 执行股票分析
+        id: analysis
+        if: steps.us_schedule.outputs.should_run == 'true' && (github.event_name != 'schedule' || steps.claim.outcome == 'success')
         env:
           # ==========================================
           # AI 配置
@@ -456,14 +482,14 @@ jobs:
           # ==========================================
           # 避免直接写入 STOCK_LIST，保留同名 Environment variables 的 runner 环境值。
           STOCK_LIST_CONFIG: ${{ vars.STOCK_LIST || secrets.STOCK_LIST }}
-          MARKET_REVIEW_REGION: ${{ vars.MARKET_REVIEW_REGION || secrets.MARKET_REVIEW_REGION || 'cn' }}
+          MARKET_REVIEW_REGION: ${{ vars.MARKET_REVIEW_REGION || secrets.MARKET_REVIEW_REGION || 'us' }}
           MARKET_REVIEW_COLOR_SCHEME: ${{ vars.MARKET_REVIEW_COLOR_SCHEME || secrets.MARKET_REVIEW_COLOR_SCHEME || 'green_up' }}
           
           # ==========================================
           # 运行配置 ⬅️ 新增！
           # ==========================================
-          REPORT_TYPE: ${{ vars.REPORT_TYPE || secrets.REPORT_TYPE || 'simple' }}
-          REPORT_LANGUAGE: ${{ vars.REPORT_LANGUAGE || secrets.REPORT_LANGUAGE || '' }}
+          REPORT_TYPE: ${{ vars.REPORT_TYPE || secrets.REPORT_TYPE || 'full' }}
+          REPORT_LANGUAGE: ${{ vars.REPORT_LANGUAGE || secrets.REPORT_LANGUAGE || 'zh' }}
           REPORT_SHOW_LLM_MODEL: ${{ vars.REPORT_SHOW_LLM_MODEL || secrets.REPORT_SHOW_LLM_MODEL || 'true' }}
           SINGLE_STOCK_NOTIFY: ${{ vars.SINGLE_STOCK_NOTIFY || secrets.SINGLE_STOCK_NOTIFY || 'false' }}
           MARKET_REVIEW_ENABLED: ${{ vars.MARKET_REVIEW_ENABLED || secrets.MARKET_REVIEW_ENABLED || 'true' }}
@@ -487,10 +513,14 @@ jobs:
           # 解析自选股配置：
           # 1. Repository/Environment secrets 或 Repository variables（STOCK_LIST_CONFIG）
           # 2. 同名 Environment variables 注入的 runner 环境变量（STOCK_LIST）
-          # 3. 最小默认值
+          # 3. 仅手动模式保留最小默认值，自动运行缺少股票池时拒绝分析。
           if [ -n "${STOCK_LIST_CONFIG:-}" ]; then
             export STOCK_LIST="$STOCK_LIST_CONFIG"
           elif [ -z "${STOCK_LIST:-}" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+              echo "::error::Missing scheduled stock universe"
+              exit 1
+            fi
             export STOCK_LIST="600519"
           fi
 
@@ -508,11 +538,10 @@ jobs:
           MODE="${{ github.event.inputs.mode || 'full' }}"
           
           echo "=========================================="
-          echo "🚀 A股自选股智能分析系统"
+          echo "🚀 自选股智能分析系统"
           echo "=========================================="
           echo "⏰ 时间: $(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S')"
           echo "🎯 运行模式: $MODE"
-          echo "📊 自选股: $STOCK_LIST"
           echo "📝 报告类型: $REPORT_TYPE"
           echo ""
           echo "=========================================="
@@ -603,31 +632,26 @@ jobs:
             python main.py $FORCE_RUN_ARG
           fi
       
+      - name: 整理报告并验证覆盖率
+        if: always()
+        env:
+          PREFLIGHT_OUTCOME: ${{ steps.us_schedule.outcome }}
+          CLAIM_OUTCOME: ${{ steps.claim.outcome }}
+          ANALYSIS_MODE: ${{ github.event.inputs.mode || 'full' }}
+          ANALYSIS_STEP_OUTCOME: ${{ steps.analysis.outcome }}
+          FORCE_RUN: ${{ github.event.inputs.force_run || 'false' }}
+          STOCK_LIST_CONFIG: ${{ vars.STOCK_LIST || secrets.STOCK_LIST }}
+          MARKET_REVIEW_REGION: ${{ vars.MARKET_REVIEW_REGION || secrets.MARKET_REVIEW_REGION || 'us' }}
+          MARKET_REVIEW_ENABLED: ${{ vars.MARKET_REVIEW_ENABLED || secrets.MARKET_REVIEW_ENABLED || 'true' }}
+          TRADING_DAY_CHECK_ENABLED: ${{ vars.TRADING_DAY_CHECK_ENABLED || secrets.TRADING_DAY_CHECK_ENABLED || 'true' }}
+        run: python scripts/publish_analysis_artifact.py
+
       - name: 上传分析报告
         uses: actions/upload-artifact@v6
         if: always()
         with:
           name: analysis-reports-${{ github.run_number }}
-          path: |
-            reports/
-            logs/
+          path: ${{ runner.temp }}/analysis-bundle/
           retention-days: 30
-      
-      - name: 显示运行结果
-        if: always()
-        run: |
-          echo ""
-          echo "=========================================="
-          echo "📊 分析完成"
-          echo "=========================================="
-          if [ -d "reports" ] && [ "$(ls -A reports 2>/dev/null)" ]; then
-            echo "生成的报告:"
-            ls -la reports/
-          else
-            echo "⚠️ 未生成报告文件"
-          fi
-          echo ""
-          if [ -f "logs/stock_analysis_$(date +%Y%m%d).log" ]; then
-            echo "📜 最近日志（最后 30 行）:"
-            tail -30 logs/stock_analysis_*.log 2>/dev/null || echo "无日志"
-          fi
+          if-no-files-found: error
+          overwrite: true

@@ -195,6 +195,7 @@ class MarketIndex:
     volume: float = 0.0          # 成交量（手）
     amount: float = 0.0          # 成交额（元）
     amplitude: float = 0.0       # 振幅(%)
+    quote_date: Optional[str] = None
     
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -781,6 +782,17 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
         # 1. 获取主要指数行情（按 region 切换 A 股/美股）
         self._emit_progress(progress_callback, 20, self._stage_progress_message("indices"))
         overview.indices = self._get_main_indices()
+        if self.region == "us":
+            from src.services.report_run_context import execution_plan
+
+            plan = execution_plan()
+            if plan:
+                completed = plan.get("latest_completed_session")
+                # Only dated, completed index bars may enter the Actions recap.
+                overview.indices = [
+                    idx for idx in overview.indices if completed and idx.quote_date == completed
+                ]
+                overview.date = completed if overview.indices else "unknown"
 
         # 2. 获取涨跌统计（A 股有，美股无等效数据）
         if self.profile.has_market_stats:
@@ -823,7 +835,8 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
                         prev_close=item['prev_close'],
                         volume=item['volume'],
                         amount=item['amount'],
-                        amplitude=item['amplitude']
+                        amplitude=item['amplitude'],
+                        quote_date=item.get("quote_date"),
                     )
                     indices.append(index)
 
@@ -1361,7 +1374,11 @@ Focus on index trend, liquidity, and sector rotation to shape the next-session t
             "generated_at": datetime.now().isoformat(),
             "date": overview.date,
             "market_scope": self._get_market_scope_name(language),
-            "indices": [idx.to_dict() for idx in overview.indices],
+            "indices": [
+                {**idx.to_dict(), "quote_date": idx.quote_date, "prev_close": idx.prev_close}
+                if self.region == "us" and idx.quote_date else idx.to_dict()
+                for idx in overview.indices
+            ],
             "sectors": {
                 "top": list(overview.top_sectors or []),
                 "bottom": list(overview.bottom_sectors or []),

@@ -409,6 +409,7 @@ class YfinanceFetcher(BaseFetcher):
         amplitude = ((high - low) / prev_close * 100) if prev_close else 0
         return {
             'code': return_code,
+            'quote_date': hist.index[-1].date().isoformat() if isinstance(hist.index, pd.DatetimeIndex) else None,
             'name': name,
             'current': price,
             'change': change,
@@ -758,6 +759,8 @@ class YfinanceFetcher(BaseFetcher):
                 code=symbol,
                 name=lookup_static_stock_name(symbol, STOCK_NAME_MAP) or '',
                 source=RealtimeSource.STOOQ,
+                quote_date=quote_date.isoformat() if quote_date else None,
+                currency="USD",
                 price=price,
                 change_pct=round(change_pct, 2) if change_pct is not None else None,
                 change_amount=round(change_amount, 4) if change_amount is not None else None,
@@ -1065,6 +1068,7 @@ class YfinanceFetcher(BaseFetcher):
                 code=quote_code,
                 name=name,
                 source=RealtimeSource.FALLBACK,
+                report_source="yfinance" if is_us_symbol else None,
                 market=suffix_market or ("hk" if _is_hk_market(stock_code) else "us" if is_us_symbol else None),
                 currency=str(ticker_info.get("currency") or "").upper() or None,
                 quote_type=str(ticker_info.get("quoteType") or "").upper() or None,

@@ -493,38 +493,16 @@ git push
 
 ### 定时说明
 
-默认配置：**周一到周五，北京时间 18:00** 自动执行
-
-修改时间：编辑 `.github/workflows/00-daily-analysis.yml` 中的 cron 表达式：
-
-```yaml
-schedule:
-  - cron: '0 10 * * 1-5'  # UTC 时间，+8 = 北京时间
-```
-
-常用 cron 示例：
-| 表达式 | 说明 |
-|--------|------|
-| `'0 10 * * 1-5'` | 周一到周五 18:00（北京时间） |
-| `'30 7 * * 1-5'` | 周一到周五 15:30（北京时间） |
-| `'0 10 * * *'` | 每天 18:00（北京时间） |
-| `'0 2 * * 1-5'` | 周一到周五 10:00（北京时间） |
+美股日报计划在纽约工作日 18:30 运行。参阅[定时配置](full-guide.md#定时任务配置)和[报告验收](research-artifact.md#github-actions-美股日报读取协议)。
 
 ### 修改自选股
 
-方法一：修改仓库 Secret `STOCK_LIST`
-
-方法二：直接修改代码后推送：
-```bash
-# 修改 .env.example 或在代码中设置默认值
-git commit -am "Update stock list"
-git push
-```
+设置 Actions 变量 `STOCK_LIST`，它优先于同名 Secret。
 
 ### 常见问题
 
 **Q: 为什么定时任务没有执行？**
-A: GitHub Actions 定时任务可能有 5-15 分钟延迟，且仅在仓库有活动时才触发。长时间无 commit 可能导致 workflow 被禁用。
+A: 先查 Actions 是否启用、默认分支的计划和实际运行记录。GitHub 调度可能延迟或丢失。若页面明确显示已禁用，可在 Actions → 每日股票分析 → Enable workflow 恢复。
 
 **Q: 如何查看历史报告？**
 A: Actions → 选择运行记录 → Artifacts → 下载 `analysis-reports-xxx`

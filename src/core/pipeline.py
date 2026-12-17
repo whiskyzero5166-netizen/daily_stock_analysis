@@ -29,6 +29,7 @@ import pandas as pd
 
 from src.config import FUNDAMENTAL_STAGE_TIMEOUT_SECONDS_DEFAULT, get_config, Config
 from src.storage import get_db
+from src.services.report_run_context import execution_plan, failure_reason, write_analysis_summary
 from data_provider import DataFetcherManager
 from data_provider.base import is_bse_code, normalize_stock_code
 from data_provider.realtime_types import ChipDistribution, RealtimeSource, safe_float
@@ -1500,6 +1501,12 @@ class StockAnalysisPipeline:
                 market_code = get_market_for_stock(normalize_stock_code(enhanced.get('code', '')))
                 market_now = get_market_now(market_code)
                 market_today = market_now.date().isoformat()
+                target = execution_plan().get("target_session_date") if market_code == "us" else None
+                if target:
+                    # Never label an old quote with the wall-clock day or the requested date.
+                    market_today = target if self._is_realtime_quote_for_session(
+                        realtime_quote, session_date=target, market_tz=market_now.tzinfo,
+                    ) else "unknown"
                 phase_ctx = market_phase_context if isinstance(market_phase_context, dict) else {}
                 session_started = (
                     phase_ctx.get('is_trading_day') is True
@@ -3635,6 +3642,14 @@ class StockAnalysisPipeline:
             market = get_market_for_stock(code)
         market_now = get_market_now(market)
         market_today = market_now.date()
+        target = execution_plan().get("target_session_date") if market == "us" else None
+        if target:
+            # Do not append a second, fictitious pre-open bar after midnight.
+            if not self._is_realtime_quote_for_session(
+                realtime_quote, session_date=target, market_tz=market_now.tzinfo,
+            ):
+                return df
+            market_today = date.fromisoformat(target)
         if market and not is_market_open(market, market_today):
             return df
 
@@ -3731,6 +3746,11 @@ class StockAnalysisPipeline:
             "realtime_quote_raw": self._safe_to_dict(realtime_quote),
             "chip_distribution_raw": self._safe_to_dict(chip_data),
         }
+        if execution_plan():
+            snapshot["analysis_completed_at"] = datetime.now(timezone.utc).isoformat()
+            source = getattr(realtime_quote, "report_source", None)
+            if source and isinstance(snapshot["realtime_quote_raw"], dict):
+                snapshot["realtime_quote_raw"]["source"] = source
         market_structure_context = enhanced_context.get("market_structure_context")
         if isinstance(market_structure_context, dict):
             snapshot["market_structure_context"] = market_structure_context
@@ -4801,6 +4821,7 @@ class StockAnalysisPipeline:
             )
         
         results: List[AnalysisResult] = []
+        failures = {}
 
         # 使用线程池并发处理，并为单只股票卡死提供有界超时隔离
         # 注意：max_workers 设置较低（默认3）以避免触发反爬
@@ -4868,6 +4889,7 @@ class StockAnalysisPipeline:
                                     fallback_code=code,
                                 )
                         elif result and not result.success:
+                            failures[code] = failure_reason(result.error_message)
                             logger.warning(
                                 f"[{code}] Analysis result marked as failed, excluded from summary: "
                                 f"{result.error_message or 'unknown reason'}"
@@ -4879,6 +4901,7 @@ class StockAnalysisPipeline:
                             time.sleep(analysis_delay)
 
                     except Exception as e:
+                        failures[code] = failure_reason(str(e))
                         logger.error(f"[{code}] Task execution failed: {e}")
 
         finally:
@@ -4915,8 +4938,17 @@ class StockAnalysisPipeline:
         logger.info(f"Succeeded: {success_count}, failed: {fail_count}, elapsed: {elapsed_time:.2f}s")
         
         # 保存报告到本地文件（无论是否推送通知都保存）
-        if results and not dry_run:
-            self._save_local_report(results, report_type)
+        if not dry_run:
+            path = self._save_local_report(results, report_type) if results else None
+            if execution_plan():
+                try:
+                    # Keep failed-code records even when there is no aggregate Markdown.
+                    if not results:
+                        path = Path(__file__).resolve().parents[2] / "reports" / self._default_report_filename()
+                    if path:
+                        write_analysis_summary(path, results, stock_codes, failures)
+                except (OSError, TypeError, ValueError) as exc:
+                    logger.error("Stock summary export failed (%s)", type(exc).__name__)
 
         # 发送通知（单股推送模式下跳过汇总推送，避免重复）
         if results and send_notification and not dry_run:
